@@ -1,0 +1,30 @@
+FROM mcr.microsoft.com/dotnet/runtime:9.0
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1
+
+# Install minimal system utilities required by OpenTAP CLI & KFP wrapper
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl \
+    unzip \
+    jq \
+    ca-certificates \
+    libgit2-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /opt/tap
+
+# Download and extract OpenTAP Linux x64 release
+RUN curl -fLo /tmp/opentap.zip https://opentap.io \
+    && unzip -q /tmp/opentap.zip -d /opt/tap \
+    && chmod +x /opt/tap/tap \
+    && rm /tmp/opentap.zip
+
+ENV PATH="/opt/tap:${PATH}"
+
+# Copy wrapper script and create directories for test plans and results
+COPY run_tap_step.sh /opt/tap/run_tap_step.sh
+RUN chmod +x /opt/tap/run_tap_step.sh \
+    && mkdir -p /opt/tap/plans /opt/tap/Results
+
+ENTRYPOINT ["/opt/tap/run_tap_step.sh"]

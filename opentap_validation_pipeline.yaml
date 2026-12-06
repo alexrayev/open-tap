@@ -1,0 +1,161 @@
+components:
+  comp-evaluate-opentap-results:
+    executorLabel: exec-evaluate-opentap-results
+    inputDefinitions:
+      artifacts:
+        results_dir:
+          artifactType:
+            schemaTitle: system.Artifact
+            schemaVersion: 0.0.1
+    outputDefinitions:
+      artifacts:
+        csv_table_view:
+          artifactType:
+            schemaTitle: system.HTML
+            schemaVersion: 0.0.1
+        metrics:
+          artifactType:
+            schemaTitle: system.Metrics
+            schemaVersion: 0.0.1
+      parameters:
+        Output:
+          parameterType: STRING
+  comp-run-opentap-step:
+    executorLabel: exec-run-opentap-step
+    inputDefinitions:
+      parameters:
+        tap_plan_xml:
+          parameterType: STRING
+    outputDefinitions:
+      artifacts:
+        results_dir:
+          artifactType:
+            schemaTitle: system.Artifact
+            schemaVersion: 0.0.1
+deploymentSpec:
+  executors:
+    exec-evaluate-opentap-results:
+      container:
+        args:
+        - --executor_input
+        - '{{$}}'
+        - --function_to_execute
+        - evaluate_opentap_results
+        command:
+        - sh
+        - -c
+        - "\nif ! [ -x \"$(command -v pip)\" ]; then\n    python3 -m ensurepip ||\
+          \ python3 -m ensurepip --user || apt-get install python3-pip\nfi\n\nPIP_DISABLE_PIP_VERSION_CHECK=1\
+          \ python3 -m pip install --quiet --no-warn-script-location 'kfp==2.18.3'\
+          \ '--no-deps' 'typing-extensions>=3.7.4,<5; python_version<\"3.9\"' && \"\
+          $0\" \"$@\"\n"
+        - sh
+        - -ec
+        - 'program_path=$(mktemp -d)
+
+
+          printf "%s" "$0" > "$program_path/ephemeral_component.py"
+
+          _KFP_RUNTIME=true python3 -m kfp.dsl.executor_main                         --component_module_path                         "$program_path/ephemeral_component.py"                         "$@"
+
+          '
+        - "\nimport kfp\nfrom kfp import dsl\nfrom kfp.dsl import *\nfrom typing import\
+          \ *\n\ndef evaluate_opentap_results(\n    results_dir: dsl.Input[dsl.Artifact],\n\
+          \    metrics: dsl.Output[dsl.Metrics],\n    csv_table_view: dsl.Output[dsl.HTML],\n\
+          ) -> str:\n    import csv\n    import glob\n    import html\n    import\
+          \ os\n\n    csv_files = glob.glob(os.path.join(results_dir.path, \"**\"\
+          , \"*.csv\"), recursive=True)\n\n    pass_count = 0\n    fail_count = 0\n\
+          \    html_sections = [\n        \"<html><head><style>\",\n        \"body\
+          \ { font-family: Arial, sans-serif; margin: 16px; color: #202124; }\",\n\
+          \        \"table { border-collapse: collapse; width: 100%; margin-bottom:\
+          \ 24px; font-size: 13px; }\",\n        \"th, td { border: 1px solid #dadce0;\
+          \ padding: 8px 10px; text-align: left; }\",\n        \"th { background-color:\
+          \ #1a73e8; color: #ffffff; }\",\n        \"tr:nth-child(even) { background-color:\
+          \ #f8f9fa; }\",\n        \".pass { color: #137333; font-weight: bold; }\"\
+          ,\n        \".fail { color: #c5221f; font-weight: bold; }\",\n        \"\
+          </style></head><body>\",\n        \"<h2>OpenTAP CSV Results</h2>\",\n  \
+          \  ]\n\n    if not csv_files:\n        html_sections.append(\n         \
+          \   \"<p><b>No CSV files found in results artifact directory.</b> \"\n \
+          \           \"Ensure the OpenTAP CSV plugin and Results.xml listener are\
+          \ enabled.</p>\"\n        )\n    else:\n        for csv_path in sorted(csv_files):\n\
+          \            filename = os.path.basename(csv_path)\n            html_sections.append(f\"\
+          <h3>File: {html.escape(filename)}</h3>\")\n\n            with open(csv_path,\
+          \ mode=\"r\", encoding=\"utf-8-sig\") as f:\n                reader = list(csv.reader(f))\n\
+          \n            if not reader:\n                html_sections.append(\"<p>(Empty\
+          \ CSV file)</p>\")\n                continue\n\n            headers = reader[0]\n\
+          \            rows = reader[1:]\n\n            html_sections.append(\"<table><thead><tr>\"\
+          )\n            for h in headers:\n                html_sections.append(f\"\
+          <th>{html.escape(h)}</th>\")\n            html_sections.append(\"</tr></thead><tbody>\"\
+          )\n\n            for row in rows:\n                html_sections.append(\"\
+          <tr>\")\n                for cell in row:\n                    val = cell.strip()\n\
+          \                    css_class = \"\"\n                    if val.lower()\
+          \ == \"pass\":\n                        pass_count += 1\n              \
+          \          css_class = ' class=\"pass\"'\n                    elif val.lower()\
+          \ in (\"fail\", \"error\"):\n                        fail_count += 1\n \
+          \                       css_class = ' class=\"fail\"'\n                \
+          \    html_sections.append(f\"<td{css_class}>{html.escape(val)}</td>\")\n\
+          \                html_sections.append(\"</tr>\")\n\n            html_sections.append(\"\
+          </tbody></table>\")\n\n    html_sections.append(\"</body></html>\")\n\n\
+          \    with open(csv_table_view.path, \"w\", encoding=\"utf-8\") as out_html:\n\
+          \        out_html.write(\"\\n\".join(html_sections))\n\n    total = pass_count\
+          \ + fail_count\n    pass_rate = (pass_count / total * 100.0) if total >\
+          \ 0 else 0.0\n    metrics.log_metric(\"pass_count\", pass_count)\n    metrics.log_metric(\"\
+          fail_count\", fail_count)\n    metrics.log_metric(\"pass_rate_pct\", round(pass_rate,\
+          \ 2))\n\n    return \"PASS\" if fail_count == 0 else \"FAIL\"\n\n"
+        image: python:3.11-slim
+    exec-run-opentap-step:
+      container:
+        args:
+        - set -euo pipefail; mkdir -p /tmp/plans /opt/tap/Results "$1"; printf "%s\n"
+          "$0" > /tmp/plans/RuntimePlan.TapPlan; set +e; /opt/tap/tap run /tmp/plans/RuntimePlan.TapPlan
+          | tee "$1/tap_stdout.log"; TAP_EXIT=${PIPESTATUS[0]}; set -e; cp -r /opt/tap/Results/*
+          "$1/" 2>/dev/null || true; exit "$TAP_EXIT"
+        - '{{$.inputs.parameters[''tap_plan_xml'']}}'
+        - '{{$.outputs.artifacts[''results_dir''].path}}'
+        command:
+        - /bin/bash
+        - -c
+        image: opentap-runner:v1.0
+pipelineInfo:
+  description: Runs OpenTAP with dynamic .TapPlan XML and renders CSV results in Kubeflow
+    UI
+  name: opentap-validation-pipeline
+root:
+  dag:
+    tasks:
+      evaluate-opentap-results:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-evaluate-opentap-results
+        dependentTasks:
+        - run-opentap-step
+        inputs:
+          artifacts:
+            results_dir:
+              taskOutputArtifact:
+                outputArtifactKey: results_dir
+                producerTask: run-opentap-step
+        taskInfo:
+          name: evaluate-opentap-results
+      run-opentap-step:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-run-opentap-step
+        inputs:
+          parameters:
+            tap_plan_xml:
+              componentInputParameter: tap_plan_xml
+        taskInfo:
+          name: run-opentap-step
+  inputDefinitions:
+    parameters:
+      tap_plan_xml:
+        defaultValue: <?xml version="1.0" encoding="utf-8"?><TestPlan type="OpenTap.TestPlan"><Steps><TestStep
+          type="OpenTap.Plugins.BasicSteps.DelayStep" Id="a1b2c3d4-0001-0001-0001-000000000001"><DelaySecs>1</DelaySecs><Name>Smoke
+          Test Delay</Name></TestStep></Steps></TestPlan>
+        isOptional: true
+        parameterType: STRING
+schemaVersion: 2.1.0
+sdkVersion: kfp-2.18.3

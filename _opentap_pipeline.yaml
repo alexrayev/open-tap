@@ -1,0 +1,46 @@
+# PIPELINE DEFINITION
+# Name: opentap-validation-pipeline
+# Inputs:
+#    plan_path: str [Default: 'plans/MyPlan.TapPlan']
+components:
+  comp-run-opentap-plan:
+    executorLabel: exec-run-opentap-plan
+    inputDefinitions:
+      parameters:
+        plan_path:
+          parameterType: STRING
+deploymentSpec:
+  executors:
+    exec-run-opentap-plan:
+      container:
+        args:
+        - '{{$.inputs.parameters[''plan_path'']}}'
+        - --non-interactive
+        command:
+        - tap
+        - run
+        image: opentap-runner:v1.0
+pipelineInfo:
+  name: opentap-validation-pipeline
+root:
+  dag:
+    tasks:
+      run-opentap-plan:
+        cachingOptions:
+          enableCache: true
+        componentRef:
+          name: comp-run-opentap-plan
+        inputs:
+          parameters:
+            plan_path:
+              componentInputParameter: plan_path
+        taskInfo:
+          name: run-opentap-plan
+  inputDefinitions:
+    parameters:
+      plan_path:
+        defaultValue: plans/MyPlan.TapPlan
+        isOptional: true
+        parameterType: STRING
+schemaVersion: 2.1.0
+sdkVersion: kfp-2.18.3
